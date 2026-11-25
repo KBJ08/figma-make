@@ -41,6 +41,47 @@ type CorvannRow = {
   hr_reply: string | null;
 };
 
+type VacancyRecord = {
+  id?: number;
+  code: string;
+  role: string;
+  department: string;
+  spots: number;
+  openedDate: string;
+  status: string;
+};
+
+type CandidateRecord = {
+  id?: number;
+  vacancyId?: number;
+  vacancyKey: string;
+  fullName: string;
+  contact: string;
+  appliedDate: string;
+  stage: string;
+  comment: string;
+};
+
+type ShortageRowItem = {
+  id?: number;
+  department: string;
+  role: string;
+  needed: number;
+  current: number;
+  status: string;
+  notes: string;
+};
+
+type ProfileRow = {
+  id: number;
+  updated_at?: string;
+  full_name: string;
+  role_title: string;
+  department: string;
+  email: string;
+  phone: string;
+};
+
 const fallbackRequests: RequestItem[] = [
   {
     id: "RQ-0412",
@@ -96,6 +137,86 @@ const fallbackRequests: RequestItem[] = [
     status: "Бекітілді",
     date: "05.11.2026",
   },
+];
+
+const defaultVacancies: VacancyRecord[] = [
+  {
+    code: "VC-101",
+    role: "Backend әзірлеуші",
+    department: "IT бөлімі",
+    spots: 2,
+    openedDate: "19.11.2026",
+    status: "Ашық",
+  },
+  {
+    code: "VC-102",
+    role: "Станок операторы",
+    department: "Өндіріс",
+    spots: 5,
+    openedDate: "18.11.2026",
+    status: "Ашық",
+  },
+  {
+    code: "VC-103",
+    role: "Бухгалтер",
+    department: "Қаржы",
+    spots: 2,
+    openedDate: "16.11.2026",
+    status: "Ашық",
+  },
+  {
+    code: "VC-104",
+    role: "QA инженері",
+    department: "IT бөлімі",
+    spots: 1,
+    openedDate: "15.11.2026",
+    status: "Ашық",
+  },
+];
+
+const defaultCandidates: CandidateRecord[] = [
+  {
+    vacancyKey: "VC-101",
+    fullName: "Нұрлан Сәрсенов",
+    contact: "nurlan.s@mail.kz",
+    appliedDate: "15.11.2026",
+    stage: "Сұхбат",
+    comment: "",
+  },
+  {
+    vacancyKey: "VC-101",
+    fullName: "Әсел Мұратова",
+    contact: "asel.m@mail.kz",
+    appliedDate: "16.11.2026",
+    stage: "Ұсыныс",
+    comment: "",
+  },
+  {
+    vacancyKey: "VC-102",
+    fullName: "Ержан Ахметов",
+    contact: "erzhan.a@mail.kz",
+    appliedDate: "17.11.2026",
+    stage: "Өтініш",
+    comment: "",
+  },
+  {
+    vacancyKey: "VC-103",
+    fullName: "Динара Қасымова",
+    contact: "dinara.k@mail.kz",
+    appliedDate: "18.11.2026",
+    stage: "Өтініш",
+    comment: "",
+  },
+];
+
+const defaultReportRows: ShortageRowItem[] = [
+  { department: "IT бөлімі", role: "Backend әзірлеуші", needed: 8, current: 5, status: "Өзекті", notes: "" },
+  { department: "IT бөлімі", role: "QA инженері", needed: 4, current: 3, status: "Өзекті", notes: "" },
+  { department: "Қаржы бөлімі", role: "Бухгалтер", needed: 6, current: 4, status: "Өзекті", notes: "" },
+  { department: "Өндіріс", role: "Станок операторы", needed: 30, current: 22, status: "Өзекті", notes: "" },
+  { department: "Өндіріс", role: "Қауіпсіздік инженері", needed: 3, current: 3, status: "Жабық", notes: "" },
+  { department: "Маркетинг", role: "SMM маманы", needed: 3, current: 2, status: "Өзекті", notes: "" },
+  { department: "Заң бөлімі", role: "Заңгер", needed: 4, current: 3, status: "Өзекті", notes: "" },
 ];
 
 function normalizeStatus(raw: string | null): Status {
@@ -232,10 +353,20 @@ function Dashboard({
   go,
   onNew,
   requests,
+  vacanciesCount,
+  candidatesCount,
+  totalShortage,
+  totalNeeded,
+  totalCurrent,
 }: {
   go: (page: Page) => void;
   onNew: () => void;
   requests: RequestItem[];
+  vacanciesCount: number;
+  candidatesCount: number;
+  totalShortage: number;
+  totalNeeded: number;
+  totalCurrent: number;
 }) {
   const shortages = [
     ["Өндіріс", 8],
@@ -244,6 +375,7 @@ function Dashboard({
     ["Маркетинг", 1],
     ["Заң бөлімі", 1],
   ] as const;
+
   return (
     <>
       <div className="dashboard-heading">
@@ -312,10 +444,12 @@ function Dashboard({
             </span>
           </div>
           <div className="metric-value">
-            <strong>16</strong>
+            <strong>{totalShortage}</strong>
             <span className="metric-context">қызметкер</span>
           </div>
-          <small>қызметкер жетіспейді (қажет 58, бар 42)</small>
+          <small>
+            қызметкер жетіспейді (қажет {totalNeeded}, бар {totalCurrent})
+          </small>
         </div>
         <div className="card stat">
           <div className="stat-top">
@@ -325,10 +459,10 @@ function Dashboard({
             </span>
           </div>
           <div className="metric-value">
-            <strong>6</strong>
+            <strong>{vacanciesCount}</strong>
             <span className="metric-tag">Іріктеу жүріп жатыр</span>
           </div>
-          <small>14 үміткер іріктеуде</small>
+          <small>{candidatesCount} үміткер іріктеуде</small>
         </div>
         <div className="card stat">
           <div className="stat-top">
@@ -850,27 +984,32 @@ function RequestDetail({
   );
 }
 
-const vacancyData = [
-  { role: "Backend әзірлеуші", department: "IT бөлімі", spots: 2, candidates: 4 },
-  { role: "Станок операторы", department: "Өндіріс", spots: 5, candidates: 5 },
-  { role: "Бухгалтер", department: "Қаржы", spots: 2, candidates: 3 },
-  { role: "QA инженері", department: "IT бөлімі", spots: 1, candidates: 2 },
-];
-const candidates = [
-  ["Нұрлан Сәрсенов", "nurlan.s@mail.kz", "15.11.2026", "Сұхбат"],
-  ["Әсел Мұратова", "asel.m@mail.kz", "16.11.2026", "Ұсыныс"],
-  ["Ержан Ахметов", "erzhan.a@mail.kz", "17.11.2026", "Өтініш"],
-  ["Динара Қасымова", "dinara.k@mail.kz", "18.11.2026", "Өтініш"],
-];
-
-function Vacancies() {
+function Vacancies({
+  vacancies,
+  candidates,
+  onReload,
+}: {
+  vacancies: VacancyRecord[];
+  candidates: CandidateRecord[];
+  onReload: () => Promise<void>;
+}) {
   const [selected, setSelected] = useState(0);
   const [showAdd, setShowAdd] = useState<"vacancy" | "candidate" | null>(null);
-  const [items, setItems] = useState(vacancyData);
-  const [people, setPeople] = useState<Record<number, string[][]>>({});
-  const vacancy = items[selected];
-  const visibleCandidates =
-    people[selected] ?? candidates.slice(0, Math.min(vacancy.candidates, 4));
+  const [notice, setNotice] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+
+  const safeIndex = vacancies.length > 0 ? Math.min(selected, vacancies.length - 1) : 0;
+  const currentVacancy = vacancies[safeIndex] ?? defaultVacancies[0];
+
+  const vacancyCandidates = useMemo(
+    () =>
+      candidates.filter((c) => {
+        if (currentVacancy.id && c.vacancyId) return c.vacancyId === currentVacancy.id;
+        return c.vacancyKey === currentVacancy.code;
+      }),
+    [candidates, currentVacancy],
+  );
+
   return (
     <>
       <PageHeader
@@ -878,6 +1017,18 @@ function Vacancies() {
         action="Бос орын құру"
         onAction={() => setShowAdd("vacancy")}
       />
+      {errorMsg && (
+        <div className="notice error">
+          Supabase қатесі: {errorMsg}
+          <button onClick={() => setErrorMsg("")}>×</button>
+        </div>
+      )}
+      {notice && (
+        <div className="notice success">
+          {notice}
+          <button onClick={() => setNotice("")}>×</button>
+        </div>
+      )}
       {showAdd && (
         <RecordDialog
           title={showAdd === "vacancy" ? "Бос орын құру" : "Үміткерді тіркеу"}
@@ -895,58 +1046,79 @@ function Vacancies() {
                 ]
               : [
                   { key: "name", label: "Аты-жөні" },
-                  { key: "email", label: "Email", type: "email" },
+                  { key: "email", label: "Байланыс / Email" },
                 ]
           }
-          save={(data) => {
+          save={async (data) => {
+            setErrorMsg("");
             if (showAdd === "vacancy") {
-              setItems([
-                ...items,
+              const code = `VC-${String(100 + vacancies.length + 1)}`;
+              const openedDate = new Date().toLocaleDateString("ru-RU");
+              const { error } = await supabase.from("vacancies").insert([
                 {
-                  role: data.role,
+                  code,
+                  title: data.role,
                   department: data.department,
-                  spots: Number(data.spots),
-                  candidates: 0,
+                  status: "Ашық",
+                  opened_date: openedDate,
                 },
               ]);
-              setSelected(items.length);
+              if (error) {
+                setErrorMsg(error.message);
+                return;
+              }
+              await onReload();
+              setSelected(0);
+              setNotice("Жаңа бос орын Supabase базасына сақталды.");
             } else {
-              setPeople({
-                ...people,
-                [selected]: [...visibleCandidates, [data.name, data.email, "19.11.2026", "Өтініш"]],
-              });
-              setItems(
-                items.map((item, index) =>
-                  index === selected ? { ...item, candidates: item.candidates + 1 } : item,
-                ),
-              );
+              const { error } = await supabase.from("candidates").insert([
+                {
+                  vacancy_id: currentVacancy.id ?? null,
+                  full_name: data.name,
+                  contact: data.email,
+                  stage: "Өтініш",
+                  comment: `Бос орын: ${currentVacancy.code} (${currentVacancy.role})`,
+                },
+              ]);
+              if (error) {
+                setErrorMsg(error.message);
+                return;
+              }
+              await onReload();
+              setNotice("Үміткер Supabase базасына тіркелді.");
             }
           }}
         />
       )}
       <div className="vacancy-layout">
         <section className="card vacancy-list">
-          <h3>Ашық бос орындар (6)</h3>
-          {items.map((item, index) => (
-            <button
-              className={selected === index ? "active" : ""}
-              key={item.role}
-              onClick={() => setSelected(index)}
-            >
-              <b>{item.role}</b>
-              <span>
-                {item.department} · {item.spots} орын · {item.candidates} үміткер
-              </span>
-            </button>
-          ))}
+          <h3>Бос орындар ({vacancies.length})</h3>
+          {vacancies.map((item, index) => {
+            const countForVacancy = candidates.filter((c) =>
+              item.id && c.vacancyId ? c.vacancyId === item.id : c.vacancyKey === item.code,
+            ).length;
+            return (
+              <button
+                className={safeIndex === index ? "active" : ""}
+                key={`${item.code}-${item.role}-${index}`}
+                onClick={() => setSelected(index)}
+              >
+                <b>{item.role}</b>
+                <span>
+                  {item.department} · {item.spots} орын · {countForVacancy} үміткер
+                </span>
+              </button>
+            );
+          })}
         </section>
         <section className="card candidate-card">
           <div className="candidate-head">
             <div>
-              <h2>{vacancy.role}</h2>
+              <h2>{currentVacancy.role}</h2>
               <p>
-                {vacancy.department} · негіз: <span className="record-link">RQ-0412</span> · ашылған
-                19.11.2026
+                {currentVacancy.department} · код:{" "}
+                <span className="record-link">{currentVacancy.code}</span> · ашылған{" "}
+                {currentVacancy.openedDate}
               </p>
             </div>
             <Button onClick={() => setShowAdd("candidate")}>Үміткерді тіркеу</Button>
@@ -954,39 +1126,51 @@ function Vacancies() {
           <div className="candidate-table">
             <div className="candidate-row head">
               <b>АТЫ-ЖӨНІ</b>
-              <b>EMAIL</b>
+              <b>БАЙЛАНЫС / EMAIL</b>
               <b>ӨТІНІШ КҮНІ</b>
               <b>КЕЗЕҢ</b>
             </div>
-            {visibleCandidates.map((item, candidateIndex) => (
-              <div className="candidate-row" key={`${selected}-${item[1]}-${candidateIndex}`}>
-                <span>{item[0]}</span>
-                <span>{item[1]}</span>
-                <span>{item[2]}</span>
-                <select
-                  aria-label={`${item[0]}: іріктеу кезеңі`}
-                  value={item[3]}
-                  onChange={(event) =>
-                    setPeople({
-                      ...people,
-                      [selected]: visibleCandidates.map((candidate, index) =>
-                        index === candidateIndex
-                          ? [...candidate.slice(0, 3), event.target.value]
-                          : candidate,
-                      ),
-                    })
-                  }
+            {vacancyCandidates.length > 0 ? (
+              vacancyCandidates.map((item, candidateIndex) => (
+                <div
+                  className="candidate-row"
+                  key={`${safeIndex}-${item.contact}-${candidateIndex}`}
                 >
-                  <option>Өтініш</option>
-                  <option>Сұхбат</option>
-                  <option>Ұсыныс</option>
-                  <option>Қабылданды</option>
-                </select>
-              </div>
-            ))}
+                  <span>{item.fullName}</span>
+                  <span>{item.contact}</span>
+                  <span>{item.appliedDate}</span>
+                  <select
+                    aria-label={`${item.fullName}: іріктеу кезеңі`}
+                    value={item.stage}
+                    onChange={async (event) => {
+                      const nextStage = event.target.value;
+                      if (item.id) {
+                        const { error } = await supabase
+                          .from("candidates")
+                          .update({ stage: nextStage })
+                          .eq("id", item.id);
+                        if (error) {
+                          setErrorMsg(error.message);
+                          return;
+                        }
+                        await onReload();
+                      }
+                    }}
+                  >
+                    <option>Өтініш</option>
+                    <option>Сұхбат</option>
+                    <option>Ұсыныс</option>
+                    <option>Қабылданды</option>
+                  </select>
+                </div>
+              ))
+            ) : (
+              <div className="empty">Бұл бос орынға әлі үміткер тіркелмеген.</div>
+            )}
           </div>
           <p className="candidate-note">
-            Кезеңдер: Өтініш, Сұхбат, Ұсыныс, Қабылданды. Демонстрациялық деректер.
+            Кезеңдер: Өтініш, Сұхбат, Ұсыныс, Қабылданды. Деректер Supabase (vacancies,
+            candidates) кестелерінде сақталады.
           </p>
         </section>
       </div>
@@ -994,24 +1178,88 @@ function Vacancies() {
   );
 }
 
-const reportRows = [
-  ["IT бөлімі", "Backend әзірлеуші", 8, 5],
-  ["IT бөлімі", "QA инженері", 4, 3],
-  ["Қаржы бөлімі", "Бухгалтер", 6, 4],
-  ["Өндіріс", "Станок операторы", 30, 22],
-  ["Өндіріс", "Қауіпсіздік инженері", 3, 3],
-  ["Маркетинг", "SMM маманы", 3, 2],
-  ["Заң бөлімі", "Заңгер", 4, 3],
-] as const;
-
-function Report() {
+function Report({
+  rows,
+  onReload,
+}: {
+  rows: ShortageRowItem[];
+  onReload: () => Promise<void>;
+}) {
   const [department, setDepartment] = useState("Барлық бөлімдер");
-  const rows = reportRows.filter(
-    (row) => department === "Барлық бөлімдер" || row[0] === department,
+  const [roleFilter, setRoleFilter] = useState("Барлық лауазымдар");
+  const [showAdd, setShowAdd] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+
+  const filtered = useMemo(
+    () =>
+      rows.filter(
+        (row) =>
+          (department === "Барлық бөлімдер" || row.department === department) &&
+          (roleFilter === "Барлық лауазымдар" || row.role === roleFilter),
+      ),
+    [department, roleFilter, rows],
   );
+
+  const totalNeeded = filtered.reduce((acc, r) => acc + r.needed, 0);
+  const totalCurrent = filtered.reduce((acc, r) => acc + r.current, 0);
+  const totalMissing = filtered.reduce((acc, r) => acc + Math.max(0, r.needed - r.current), 0);
+
   return (
     <>
-      <PageHeader title="Кадр тапшылығы есебі" />
+      <PageHeader
+        title="Кадр тапшылығы есебі"
+        action="Есеп жазбасын қосу"
+        onAction={() => setShowAdd(true)}
+      />
+      {errorMsg && (
+        <div className="notice error">
+          Supabase қатесі: {errorMsg}
+          <button onClick={() => setErrorMsg("")}>×</button>
+        </div>
+      )}
+      {notice && (
+        <div className="notice success">
+          {notice}
+          <button onClick={() => setNotice("")}>×</button>
+        </div>
+      )}
+      {showAdd && (
+        <RecordDialog
+          title="Тапшылық есебіне жазба қосу"
+          close={() => setShowAdd(false)}
+          fields={[
+            {
+              key: "department",
+              label: "Бөлім",
+              options: ["IT бөлімі", "Қаржы бөлімі", "Өндіріс", "Маркетинг", "Заң бөлімі"],
+            },
+            { key: "role", label: "Лауазым" },
+            { key: "needed", label: "Қажетті саны", type: "number" },
+            { key: "current", label: "Қолда бары", type: "number" },
+          ]}
+          save={async (data) => {
+            const needed = Number(data.needed) || 0;
+            const current = Number(data.current) || 0;
+            const deficit = Math.max(0, needed - current);
+            const { error } = await supabase.from("shortage_reports").insert([
+              {
+                title: `${data.department} — ${data.role}`,
+                department: data.department,
+                deficit_count: deficit,
+                status: deficit > 0 ? "Өзекті" : "Жабық",
+                notes: `Қажетті: ${needed}, Бар: ${current}`,
+              },
+            ]);
+            if (error) {
+              setErrorMsg(error.message);
+              return;
+            }
+            await onReload();
+            setNotice("Тапшылық есебі Supabase базасына сақталды.");
+          }}
+        />
+      )}
       <div className="filters report-filters">
         <select value={department} onChange={(e) => setDepartment(e.target.value)}>
           <option>Барлық бөлімдер</option>
@@ -1021,10 +1269,11 @@ function Report() {
           <option>Маркетинг</option>
           <option>Заң бөлімі</option>
         </select>
-        <select>
+        <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
           <option>Барлық лауазымдар</option>
-          <option>Backend әзірлеуші</option>
-          <option>QA инженері</option>
+          {Array.from(new Set(rows.map((r) => r.role))).map((r) => (
+            <option key={r}>{r}</option>
+          ))}
         </select>
       </div>
       <div className="table-card report-table">
@@ -1039,14 +1288,14 @@ function Report() {
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => {
-              const missing = Math.max(0, row[2] - row[3]);
+            {filtered.map((row, idx) => {
+              const missing = Math.max(0, row.needed - row.current);
               return (
-                <tr key={row[1]}>
-                  <td>{row[0]}</td>
-                  <td>{row[1]}</td>
-                  <td>{row[2]}</td>
-                  <td>{row[3]}</td>
+                <tr key={`${row.department}-${row.role}-${idx}`}>
+                  <td>{row.department}</td>
+                  <td>{row.role}</td>
+                  <td>{row.needed}</td>
+                  <td>{row.current}</td>
                   <td className={missing ? "shortage" : "no-shortage"}>
                     {missing > 0 && <i style={{ width: `${missing * 8}px` }} />}
                     {missing}
@@ -1055,21 +1304,19 @@ function Report() {
               );
             })}
           </tbody>
-          {department === "Барлық бөлімдер" && (
-            <tfoot>
-              <tr>
-                <td colSpan={2}>Барлығы</td>
-                <td>58</td>
-                <td>42</td>
-                <td>16</td>
-              </tr>
-            </tfoot>
-          )}
+          <tfoot>
+            <tr>
+              <td colSpan={2}>Барлығы</td>
+              <td>{totalNeeded}</td>
+              <td>{totalCurrent}</td>
+              <td>{totalMissing}</td>
+            </tr>
+          </tfoot>
         </table>
       </div>
       <p className="footnote">
-        Тапшылық = қажетті сан − қолда бар сан. Теріс мән 0 деп алынады. Деректер демонстрациялық,
-        есептеу прототипте модельденген.
+        Тапшылық = қажетті сан − қолда бар сан. Теріс мән 0 деп алынады. Деректер
+        shortage_reports кестесімен синхрондалады.
       </p>
     </>
   );
@@ -1175,7 +1422,13 @@ export default function App() {
   const [page, setPage] = useState<Page>("dashboard");
   const [startNew, setStartNew] = useState(false);
   const [person, setPerson] = useState(initialPerson);
+  const [profileDbId, setProfileDbId] = useState<number | null>(null);
+
   const [requests, setRequests] = useState<RequestItem[]>(fallbackRequests);
+  const [vacancies, setVacancies] = useState<VacancyRecord[]>(defaultVacancies);
+  const [candidates, setCandidates] = useState<CandidateRecord[]>(defaultCandidates);
+  const [reportRows, setReportRows] = useState<ShortageRowItem[]>(defaultReportRows);
+
   const [loading, setLoading] = useState(false);
   const [dbError, setDbError] = useState<string | null>(null);
 
@@ -1201,8 +1454,108 @@ export default function App() {
     setLoading(false);
   }
 
+  async function fetchAllModules() {
+    const [{ data: vacRows }, { data: candRows }, { data: repRows }, { data: profRows }] =
+      await Promise.all([
+        supabase.from("vacancies").select("*").order("id", { ascending: false }),
+        supabase.from("candidates").select("*").order("id", { ascending: false }),
+        supabase.from("shortage_reports").select("*").order("id", { ascending: false }),
+        supabase.from("profiles").select("*").order("id", { ascending: true }).limit(1),
+      ]);
+
+    if (vacRows && vacRows.length > 0) {
+      setVacancies(
+        vacRows.map((v: any) => ({
+          id: v.id,
+          code: v.code || `VC-${v.id}`,
+          role: v.title || "Маман",
+          department: v.department || "IT бөлімі",
+          spots: 1,
+          openedDate: v.opened_date || "19.11.2026",
+          status: v.status || "Ашық",
+        })),
+      );
+    }
+
+    if (candRows && candRows.length > 0) {
+      setCandidates(
+        candRows.map((c: any) => ({
+          id: c.id,
+          vacancyId: c.vacancy_id ?? undefined,
+          vacancyKey:
+            vacRows?.find((v: any) => v.id === c.vacancy_id)?.code ||
+            (c.comment?.match(/VC-\d+/)?.[0] ?? "VC-101"),
+          fullName: c.full_name || "Үміткер",
+          contact: c.contact || "",
+          appliedDate: c.created_at
+            ? new Date(c.created_at).toLocaleDateString("ru-RU")
+            : "19.11.2026",
+          stage: c.stage || "Өтініш",
+          comment: c.comment || "",
+        })),
+      );
+    }
+
+    if (repRows && repRows.length > 0) {
+      const mapped: ShortageRowItem[] = repRows.map((r: any) => {
+        const neededMatch = String(r.notes || "").match(/Қажетті:\s*(\d+)/);
+        const currentMatch = String(r.notes || "").match(/Бар:\s*(\d+)/);
+        const deficit = Number(r.deficit_count) || 0;
+        const needed = neededMatch ? Number(neededMatch[1]) : Math.max(deficit, 1);
+        const current = currentMatch ? Number(currentMatch[1]) : Math.max(0, needed - deficit);
+        const roleName = String(r.title || "").includes("—")
+          ? String(r.title).split("—").slice(1).join("—").trim()
+          : r.title || "Маман";
+        return {
+          id: r.id,
+          department: r.department || "IT бөлімі",
+          role: roleName,
+          needed,
+          current,
+          status: r.status || "Өзекті",
+          notes: r.notes || "",
+        };
+      });
+      setReportRows([...mapped, ...defaultReportRows]);
+    }
+
+    if (profRows && profRows.length > 0) {
+      const p = profRows[0] as ProfileRow;
+      setProfileDbId(p.id);
+      setPerson((prev) => ({
+        ...prev,
+        name: p.full_name || prev.name,
+        role: p.role_title || prev.role,
+        department: p.department || prev.department,
+        email: p.email || prev.email,
+        phone: p.phone || prev.phone,
+      }));
+    }
+  }
+
+  async function handleUpdatePerson(nextPerson: typeof initialPerson) {
+    setPerson(nextPerson);
+    const payload = {
+      full_name: nextPerson.name,
+      role_title: nextPerson.role,
+      department: nextPerson.department,
+      email: nextPerson.email,
+      phone: nextPerson.phone,
+      updated_at: new Date().toISOString(),
+    };
+
+    if (profileDbId) {
+      const { error } = await supabase.from("profiles").update(payload).eq("id", profileDbId);
+      if (!error) return;
+    }
+
+    const { data } = await supabase.from("profiles").insert([payload]).select("id").single();
+    if (data?.id) setProfileDbId(data.id);
+  }
+
   useEffect(() => {
     fetchRequests();
+    fetchAllModules();
   }, []);
 
   function navigate(next: Page) {
@@ -1221,6 +1574,11 @@ export default function App() {
         <Support />
       </>
     );
+
+  const totalNeeded = reportRows.reduce((acc, r) => acc + r.needed, 0);
+  const totalCurrent = reportRows.reduce((acc, r) => acc + r.current, 0);
+  const totalShortage = reportRows.reduce((acc, r) => acc + Math.max(0, r.needed - r.current), 0);
+
   return (
     <div className="app-shell">
       <Topbar page={page} go={navigate} person={person} logout={logout} />
@@ -1229,6 +1587,11 @@ export default function App() {
           <Dashboard
             go={navigate}
             requests={requests}
+            vacanciesCount={vacancies.length}
+            candidatesCount={candidates.length}
+            totalShortage={totalShortage}
+            totalNeeded={totalNeeded}
+            totalCurrent={totalCurrent}
             onNew={() => {
               setStartNew(true);
               setPage("requests");
@@ -1244,10 +1607,18 @@ export default function App() {
             onRefresh={fetchRequests}
           />
         )}
-        {page === "vacancies" && <Vacancies />}
-        {page === "report" && <Report />}
+        {page === "vacancies" && (
+          <Vacancies
+            vacancies={vacancies}
+            candidates={candidates}
+            onReload={fetchAllModules}
+          />
+        )}
+        {page === "report" && <Report rows={reportRows} onReload={fetchAllModules} />}
         {page === "users" && <Users />}
-        {page === "profile" && <ProfilePage person={person} update={setPerson} logout={logout} />}
+        {page === "profile" && (
+          <ProfilePage person={person} update={handleUpdatePerson} logout={logout} />
+        )}
       </main>
       <footer className="workspace-footer">
         <span>
