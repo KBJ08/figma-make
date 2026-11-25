@@ -1,4 +1,5 @@
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { supabase } from "./lib/supabase";
 import {
   Icon,
   Topbar,
@@ -12,15 +13,35 @@ import {
 type Page = "dashboard" | "requests" | "vacancies" | "report" | "users" | "profile";
 type Status = "Қаралуда" | "Жіберілді" | "Бекітілді" | "Қайтарылды";
 
-const requests: Array<{
+type RequestItem = {
   id: string;
+  dbId?: number;
   department: string;
   role: string;
   count: number;
   priority: string;
   status: Status;
   date: string;
-}> = [
+  fullName?: string;
+  contact?: string;
+  salary?: number | null;
+  resumeText?: string;
+  hrReply?: string;
+};
+
+type CorvannRow = {
+  id: number;
+  created_at: string;
+  position: string | null;
+  full_name: string | null;
+  contact: string | null;
+  resume_text: string | null;
+  salary: number | null;
+  status: string | null;
+  hr_reply: string | null;
+};
+
+const fallbackRequests: RequestItem[] = [
   {
     id: "RQ-0412",
     department: "IT бөлімі",
@@ -77,6 +98,44 @@ const requests: Array<{
   },
 ];
 
+function normalizeStatus(raw: string | null): Status {
+  if (raw === "Қаралуда" || raw === "Жіберілді" || raw === "Бекітілді" || raw === "Қайтарылды") {
+    return raw;
+  }
+  if (raw === "reviewed") return "Жіберілді";
+  if (raw === "accepted") return "Бекітілді";
+  if (raw === "rejected") return "Қайтарылды";
+  return "Қаралуда";
+}
+
+function parseCorvannRow(row: CorvannRow): RequestItem {
+  const rawPosition = row.position || "IT бөлімі · Маман";
+  const parts = rawPosition.split("·").map((s) => s.trim());
+  const department = parts.length > 1 ? parts[0] : "IT бөлімі";
+  const role = parts.length > 1 ? parts.slice(1).join(" · ") : rawPosition;
+
+  const parsedDate = row.created_at ? new Date(row.created_at) : new Date();
+  const formattedDate = Number.isNaN(parsedDate.getTime())
+    ? "19.11.2026"
+    : parsedDate.toLocaleDateString("ru-RU");
+
+  return {
+    id: `RQ-${String(row.id).padStart(4, "0")}`,
+    dbId: row.id,
+    department,
+    role,
+    count: 1,
+    priority: "Жоғары",
+    status: normalizeStatus(row.status),
+    date: formattedDate,
+    fullName: row.full_name ?? undefined,
+    contact: row.contact ?? undefined,
+    salary: row.salary,
+    resumeText: row.resume_text ?? undefined,
+    hrReply: row.hr_reply ?? undefined,
+  };
+}
+
 function StatusPill({ status }: { status: Status }) {
   return (
     <span
@@ -93,16 +152,19 @@ function Button({
   danger = false,
   onClick,
   type = "button",
+  disabled = false,
 }: {
   children: React.ReactNode;
   secondary?: boolean;
   danger?: boolean;
   onClick?: () => void;
   type?: "button" | "submit";
+  disabled?: boolean;
 }) {
   return (
     <button
       type={type}
+      disabled={disabled}
       className={`button${secondary ? " secondary" : ""}${danger ? " danger" : ""}`}
       onClick={onClick}
     >
@@ -166,7 +228,15 @@ function PageHeader({
   );
 }
 
-function Dashboard({ go, onNew }: { go: (page: Page) => void; onNew: () => void }) {
+function Dashboard({
+  go,
+  onNew,
+  requests,
+}: {
+  go: (page: Page) => void;
+  onNew: () => void;
+  requests: RequestItem[];
+}) {
   const shortages = [
     ["Өндіріс", 8],
     ["IT бөлімі", 4],
@@ -268,10 +338,10 @@ function Dashboard({ go, onNew }: { go: (page: Page) => void; onNew: () => void 
             </span>
           </div>
           <div className="metric-value">
-            <strong>3</strong>
+            <strong>{requests.filter((r) => r.status === "Қаралуда").length}</strong>
             <span className="metric-context">өтінім</span>
           </div>
-          <small>2 жіберілді, 1 қаралуда</small>
+          <small>Supabase (corvann) базасынан</small>
         </div>
       </section>
       <section className="dashboard-grid">
@@ -306,7 +376,7 @@ function Dashboard({ go, onNew }: { go: (page: Page) => void; onNew: () => void 
               <h3>Соңғы өтінімдер</h3>
               <p>Өтінімдердегі соңғы өзгерістер</p>
             </div>
-            <span className="soft-badge">Барлығы 6</span>
+            <span className="soft-badge">Барлығы {requests.length}</span>
           </div>
           <div className="recent">
             {requests.slice(0, 4).map((request) => (
@@ -317,7 +387,8 @@ function Dashboard({ go, onNew }: { go: (page: Page) => void; onNew: () => void 
                 <b>
                   {request.role}
                   <small>
-                    {request.id} · {request.count} қызметкер
+                    {request.id}
+                    {request.fullName ? ` · ${request.fullName}` : ` · ${request.count} қызметкер`}
                   </small>
                 </b>
                 <StatusPill status={request.status} />
@@ -333,14 +404,30 @@ function Dashboard({ go, onNew }: { go: (page: Page) => void; onNew: () => void 
   );
 }
 
-function Requests({ startNew = false }: { startNew?: boolean }) {
+function Requests({
+  startNew = false,
+  requests,
+  loading,
+  dbError,
+  onRefresh,
+}: {
+  startNew?: boolean;
+  requests: RequestItem[];
+  loading: boolean;
+  dbError: string | null;
+  onRefresh: () => Promise<void>;
+}) {
   const [mode, setMode] = useState<"list" | "new" | "detail">(startNew ? "new" : "list");
-  const [notice, setNotice] = useState(
-    "Өтінім жіберілді. RQ-0412 нөмірімен тіркелді, HR қарауына қолжетімді.",
-  );
+  const [selectedRequest, setSelectedRequest] = useState<RequestItem | null>(null);
+  const [notice, setNotice] = useState("");
   const [query, setQuery] = useState("");
   const [department, setDepartment] = useState("Барлық бөлімдер");
   const [status, setStatus] = useState("Барлық мәртебелер");
+
+  useEffect(() => {
+    if (startNew) setMode("new");
+  }, [startNew]);
+
   const filtered = useMemo(
     () =>
       requests.filter(
@@ -348,26 +435,32 @@ function Requests({ startNew = false }: { startNew?: boolean }) {
           (department === "Барлық бөлімдер" || item.department === department) &&
           (status === "Барлық мәртебелер" || item.status === status) &&
           (item.role.toLowerCase().includes(query.toLowerCase()) ||
-            item.id.toLowerCase().includes(query.toLowerCase())),
+            item.id.toLowerCase().includes(query.toLowerCase()) ||
+            (item.fullName ?? "").toLowerCase().includes(query.toLowerCase())),
       ),
-    [department, query, status],
+    [department, query, status, requests],
   );
 
   if (mode === "new")
     return (
       <NewRequest
         onCancel={() => setMode("list")}
-        onSubmit={() => {
+        onSubmit={async (createdId) => {
+          await onRefresh();
           setMode("list");
-          setNotice("Өтінім жіберілді. RQ-0413 нөмірімен тіркелді, HR қарауына қолжетімді.");
+          setNotice(
+            `Өтінім сақталды (${createdId ?? "Supabase"}). HR қарауына қолжетімді.`,
+          );
         }}
       />
     );
-  if (mode === "detail")
+  if (mode === "detail" && selectedRequest)
     return (
       <RequestDetail
+        request={selectedRequest}
         onBack={() => setMode("list")}
-        onDone={(message) => {
+        onDone={async (message) => {
+          await onRefresh();
           setNotice(message);
           setMode("list");
         }}
@@ -376,6 +469,14 @@ function Requests({ startNew = false }: { startNew?: boolean }) {
   return (
     <>
       <PageHeader title="Өтінімдер" action="Жаңа өтінім" onAction={() => setMode("new")} />
+      {dbError && (
+        <div className="notice error">
+          Supabase қатесі: {dbError}
+          <button aria-label="Хабарламаны жабу" onClick={() => setNotice("")}>
+            ×
+          </button>
+        </div>
+      )}
       {notice && (
         <div className="notice success">
           {notice}
@@ -389,7 +490,7 @@ function Requests({ startNew = false }: { startNew?: boolean }) {
           aria-label="Іздеу"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Лауазым немесе нөмір бойынша іздеу"
+          placeholder="Лауазым, үміткер немесе нөмір бойынша іздеу"
         />
         <select
           aria-label="Бөлім"
@@ -417,7 +518,7 @@ function Requests({ startNew = false }: { startNew?: boolean }) {
             <tr>
               <th>НӨМІР</th>
               <th>БӨЛІМ</th>
-              <th>ЛАУАЗЫМ</th>
+              <th>ЛАУАЗЫМ / ҮМІТКЕР</th>
               <th>САНЫ</th>
               <th>БАСЫМДЫҚ</th>
               <th>МӘРТЕБЕ</th>
@@ -426,12 +527,21 @@ function Requests({ startNew = false }: { startNew?: boolean }) {
           </thead>
           <tbody>
             {filtered.map((request) => (
-              <tr key={request.id} onClick={() => setMode("detail")}>
+              <tr
+                key={request.id}
+                onClick={() => {
+                  setSelectedRequest(request);
+                  setMode("detail");
+                }}
+              >
                 <td>
                   <button className="record-link">{request.id}</button>
                 </td>
                 <td>{request.department}</td>
-                <td>{request.role}</td>
+                <td>
+                  {request.role}
+                  {request.fullName ? ` · ${request.fullName}` : ""}
+                </td>
                 <td>{request.count}</td>
                 <td>{request.priority}</td>
                 <td>
@@ -442,24 +552,69 @@ function Requests({ startNew = false }: { startNew?: boolean }) {
             ))}
           </tbody>
         </table>
-        {!filtered.length && <div className="empty">Сұрауыңызға сәйкес өтінім табылмады.</div>}
+        {loading && <div className="empty">Деректер жүктелуде...</div>}
+        {!loading && !filtered.length && (
+          <div className="empty">Сұрауыңызға сәйкес өтінім табылмады.</div>
+        )}
       </div>
-      <p className="footnote">{filtered.length} жазба көрсетілді. Демонстрациялық деректер.</p>
+      <p className="footnote">{filtered.length} жазба көрсетілді.</p>
     </>
   );
 }
 
-function NewRequest({ onCancel, onSubmit }: { onCancel: () => void; onSubmit: () => void }) {
-  const [count, setCount] = useState("0");
+function NewRequest({
+  onCancel,
+  onSubmit,
+}: {
+  onCancel: () => void;
+  onSubmit: (createdId?: string) => Promise<void> | void;
+}) {
+  const [department, setDepartment] = useState("IT бөлімі");
+  const [role, setRole] = useState("Backend әзірлеуші");
+  const [fullName, setFullName] = useState("");
+  const [contact, setContact] = useState("");
+  const [salary, setSalary] = useState("");
+  const [count, setCount] = useState("1");
+  const [priority, setPriority] = useState("Жоғары");
   const [reason, setReason] = useState("");
   const [submitted, setSubmitted] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
   const invalidCount = submitted && Number(count) < 1;
   const invalidReason = submitted && !reason.trim();
-  function submit(event: FormEvent) {
+
+  async function submit(event: FormEvent) {
     event.preventDefault();
     setSubmitted(true);
-    if (Number(count) >= 1 && reason.trim()) onSubmit();
+    setSaveError(null);
+    if (Number(count) < 1 || !reason.trim()) return;
+
+    setSaving(true);
+    const { data, error } = await supabase
+      .from("corvann")
+      .insert([
+        {
+          position: `${department} · ${role} (${priority})`,
+          full_name: fullName.trim() || "HR өтінім",
+          contact: contact.trim() || null,
+          resume_text: reason.trim(),
+          salary: salary.trim() ? Number(salary) : null,
+          status: "Қаралуда",
+        },
+      ])
+      .select("id")
+      .single();
+    setSaving(false);
+
+    if (error) {
+      setSaveError(error.message);
+      return;
+    }
+
+    await onSubmit(data?.id ? `RQ-${String(data.id).padStart(4, "0")}` : undefined);
   }
+
   return (
     <>
       <button className="back-link" onClick={onCancel}>
@@ -467,6 +622,7 @@ function NewRequest({ onCancel, onSubmit }: { onCancel: () => void; onSubmit: ()
       </button>
       <h1 className="standalone-title">Кадр қажеттілігіне жаңа өтінім</h1>
       <form className="card request-form" onSubmit={submit}>
+        {saveError && <div className="notice error">Сақтау қатесі: {saveError}</div>}
         {submitted && (invalidCount || invalidReason) && (
           <div className="notice error">
             Өтінім сақталмады. Қызыл түспен белгіленген өрістерді түзетіңіз.
@@ -475,19 +631,51 @@ function NewRequest({ onCancel, onSubmit }: { onCancel: () => void; onSubmit: ()
         <div className="form-grid">
           <label>
             Бөлім
-            <select>
+            <select value={department} onChange={(e) => setDepartment(e.target.value)}>
               <option>IT бөлімі</option>
               <option>Өндіріс</option>
-              <option>Қаржы бөлімі</option>
+              <option>Қаржы</option>
+              <option>Маркетинг</option>
+              <option>Заң бөлімі</option>
             </select>
           </label>
           <label>
             Лауазым
-            <select>
+            <select value={role} onChange={(e) => setRole(e.target.value)}>
               <option>Backend әзірлеуші</option>
               <option>QA инженері</option>
               <option>Станок операторы</option>
+              <option>Бухгалтер</option>
+              <option>SMM маманы</option>
+              <option>Заңгер</option>
             </select>
+          </label>
+          <label>
+            Үміткердің аты-жөні (немесе жауапты)
+            <input
+              type="text"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              placeholder="Мысалы: Әлихан Сәтбаев"
+            />
+          </label>
+          <label>
+            Байланыс (телефон / email / Telegram)
+            <input
+              type="text"
+              value={contact}
+              onChange={(e) => setContact(e.target.value)}
+              placeholder="+7 777 000 00 00"
+            />
+          </label>
+          <label>
+            Күтілетін жалақы (₸)
+            <input
+              type="number"
+              value={salary}
+              onChange={(e) => setSalary(e.target.value)}
+              placeholder="Мысалы: 450000"
+            />
           </label>
           <label>
             Қажетті адам саны
@@ -501,93 +689,120 @@ function NewRequest({ onCancel, onSubmit }: { onCancel: () => void; onSubmit: ()
           </label>
           <label>
             Басымдық
-            <select>
+            <select value={priority} onChange={(e) => setPriority(e.target.value)}>
               <option>Жоғары</option>
               <option>Орташа</option>
               <option>Төмен</option>
             </select>
           </label>
           <label className="full">
-            Негіздеме
+            Түйіндеме / Негіздеме
             <textarea
               className={invalidReason ? "invalid" : ""}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="Неге қосымша қызметкер қажет?"
+              placeholder="Тәжірибе, дағдылар немесе неге қосымша қызметкер қажет?"
             />
-            {invalidReason && <em>Негіздемені толтырыңыз</em>}
+            {invalidReason && <em>Түйіндеме немесе негіздемені толтырыңыз</em>}
           </label>
         </div>
         <div className="form-actions">
-          <Button type="submit">Жіберу</Button>
+          <Button type="submit" disabled={saving}>
+            {saving ? "Сақталуда..." : "Жіберу"}
+          </Button>
           <Button secondary onClick={onCancel}>
             Бас тарту
           </Button>
         </div>
       </form>
-      <p className="footnote">
-        Экранда қате күйі көрсетілген (UC-01 балама сценарийі). Сәтті жіберуден кейін тізімде растау
-        хабарламасы шығады.
-      </p>
     </>
   );
 }
 
 function RequestDetail({
+  request,
   onBack,
   onDone,
 }: {
+  request: RequestItem;
   onBack: () => void;
-  onDone: (message: string) => void;
+  onDone: (message: string) => Promise<void> | void;
 }) {
-  const [comment, setComment] = useState("");
+  const [comment, setComment] = useState(request.hrReply ?? "");
   const [error, setError] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  async function updateDecision(nextStatus: Status, successText: string) {
+    if (nextStatus === "Қайтарылды" && !comment.trim()) {
+      setError(true);
+      return;
+    }
+    setSaving(true);
+    if (request.dbId) {
+      const { error: updateErr } = await supabase
+        .from("corvann")
+        .update({
+          status: nextStatus,
+          hr_reply: comment.trim() || null,
+        })
+        .eq("id", request.dbId);
+
+      if (updateErr) {
+        setSaving(false);
+        alert("Қате: " + updateErr.message);
+        return;
+      }
+    }
+    setSaving(false);
+    await onDone(successText);
+  }
+
   return (
     <>
       <button className="back-link" onClick={onBack}>
         Өтінімдер тізімі
       </button>
       <div className="detail-title">
-        <h1>Өтінім RQ-0412</h1>
-        <StatusPill status="Қаралуда" />
+        <h1>Өтінім {request.id}</h1>
+        <StatusPill status={request.status} />
       </div>
       <div className="detail-layout">
         <section className="card detail-card">
           <div className="detail-fields">
             <div>
               <span>БӨЛІМ</span>
-              <b>IT бөлімі</b>
+              <b>{request.department}</b>
             </div>
             <div>
               <span>ЛАУАЗЫМ</span>
-              <b>Backend әзірлеуші</b>
+              <b>{request.role}</b>
             </div>
             <div>
-              <span>ҚАЖЕТТІ АДАМ САНЫ</span>
-              <b>2</b>
+              <span>ҮМІТКЕР / ӨТІНІМ БЕРУШІ</span>
+              <b>{request.fullName ?? "Дәурен Т., бөлім басшысы"}</b>
             </div>
             <div>
-              <span>БАСЫМДЫҚ</span>
-              <b>Жоғары</b>
+              <span>БАЙЛАНЫС</span>
+              <b>{request.contact ?? "Көрсетілмеген"}</b>
             </div>
             <div>
-              <span>ӨТІНІМ БЕРУШІ</span>
-              <b>Дәурен Т., бөлім басшысы</b>
+              <span>КҮТІЛЕТІН ЖАЛАҚЫ</span>
+              <b>{request.salary ? `${request.salary} ₸` : "Көрсетілмеген"}</b>
             </div>
             <div>
               <span>ЖІБЕРІЛГЕН КҮНІ</span>
-              <b>18.11.2026</b>
+              <b>{request.date}</b>
             </div>
             <div className="full">
-              <span>НЕГІЗДЕМЕ</span>
+              <span>ТҮЙІНДЕМЕ / НЕГІЗДЕМЕ</span>
               <b>
-                Жаңа мобильді қосымша жобасы желтоқсанда басталады. Қазіргі командада 5 әзірлеуші
-                бар, жоспар бойынша 8 қажет.
+                {request.resumeText ??
+                  "Жаңа мобильді қосымша жобасы желтоқсанда басталады. Қазіргі командада 5 әзірлеуші бар, жоспар бойынша 8 қажет."}
               </b>
             </div>
           </div>
           <label>
-            Түсініктеме (қайтару кезінде міндетті)
+            HR жауабы / түсініктеме (қайтару кезінде міндетті)
             <textarea
               className={error ? "invalid" : ""}
               value={comment}
@@ -595,16 +810,22 @@ function RequestDetail({
                 setComment(e.target.value);
                 setError(false);
               }}
-              placeholder="Мысалы: жоба бюджетін нақтылаңыз"
+              placeholder="Үміткерге немесе бөлімге жауап жазыңыз..."
             />
             {error && <em>Қайтару себебін енгізіңіз</em>}
           </label>
           <div className="form-actions">
-            <Button onClick={() => onDone("RQ-0412 өтінімі бекітілді.")}>Бекіту</Button>
+            <Button
+              disabled={saving}
+              onClick={() => updateDecision("Бекітілді", `${request.id} өтінімі бекітілді.`)}
+            >
+              Бекіту
+            </Button>
             <Button
               danger
+              disabled={saving}
               onClick={() =>
-                comment.trim() ? onDone("RQ-0412 өтінімі түзетуге қайтарылды.") : setError(true)
+                updateDecision("Қайтарылды", `${request.id} өтінімі түзетуге қайтарылды.`)
               }
             >
               Қайтару
@@ -615,19 +836,12 @@ function RequestDetail({
           <h3>Мәртебе тарихы</h3>
           <ul>
             <li className="done">
-              <b>Жоба</b>
-              <span>18.11.2026, 09:12</span>
-            </li>
-            <li className="done">
-              <b>Жіберілді</b>
-              <span>18.11.2026, 09:40</span>
+              <b>Тіркелді</b>
+              <span>{request.date}</span>
             </li>
             <li className="current">
-              <b>Қаралуда</b>
-              <span>19.11.2026, 10:05</span>
-            </li>
-            <li>
-              <span>Бекітілді немесе Қайтарылды</span>
+              <b>{request.status}</b>
+              <span>{request.hrReply ? `Жауап: ${request.hrReply}` : "HR қарауында"}</span>
             </li>
           </ul>
         </aside>
@@ -961,6 +1175,36 @@ export default function App() {
   const [page, setPage] = useState<Page>("dashboard");
   const [startNew, setStartNew] = useState(false);
   const [person, setPerson] = useState(initialPerson);
+  const [requests, setRequests] = useState<RequestItem[]>(fallbackRequests);
+  const [loading, setLoading] = useState(false);
+  const [dbError, setDbError] = useState<string | null>(null);
+
+  async function fetchRequests() {
+    setLoading(true);
+    setDbError(null);
+    const { data, error } = await supabase
+      .from("corvann")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      setDbError(error.message);
+      setLoading(false);
+      return;
+    }
+
+    if (data && data.length > 0) {
+      setRequests((data as CorvannRow[]).map(parseCorvannRow));
+    } else {
+      setRequests(fallbackRequests);
+    }
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    fetchRequests();
+  }, []);
+
   function navigate(next: Page) {
     setStartNew(false);
     setPage(next);
@@ -984,13 +1228,22 @@ export default function App() {
         {page === "dashboard" && (
           <Dashboard
             go={navigate}
+            requests={requests}
             onNew={() => {
               setStartNew(true);
               setPage("requests");
             }}
           />
         )}
-        {page === "requests" && <Requests startNew={startNew} />}
+        {page === "requests" && (
+          <Requests
+            startNew={startNew}
+            requests={requests}
+            loading={loading}
+            dbError={dbError}
+            onRefresh={fetchRequests}
+          />
+        )}
         {page === "vacancies" && <Vacancies />}
         {page === "report" && <Report />}
         {page === "users" && <Users />}
@@ -1003,7 +1256,7 @@ export default function App() {
         </span>
         <span>
           <i />
-          Демонстрациялық жұмыс кеңістігі<span className="footer-year">© 2026 Qadam</span>
+          Qadam жұмыс кеңістігі<span className="footer-year">© 2026 Qadam</span>
         </span>
       </footer>
       <Support />
