@@ -1,0 +1,10 @@
+{
+  "description": "Provides a clear, user-friendly way to explore and interact with the attached content.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
