@@ -1634,3 +1634,158 @@ export default function App() {
     </div>
   );
 }
+type AppUserRow = {
+  id?: number;
+  fullName: string;
+  email: string;
+  department: string;
+  role: string;
+  status: string;
+};
+
+const defaultAppUsers: AppUserRow[] = [
+  { fullName: "Бекжан Ж.", email: "bekzhan@company.kz", department: "HR бөлімі", role: "HR маманы", status: "Белсенді" },
+  { fullName: "Дәурен Төлеген", email: "dauren@company.kz", department: "IT бөлімі", role: "Бөлім басшысы", status: "Белсенді" },
+  { fullName: "Берік Нұрланов", email: "berik@company.kz", department: "Өндіріс", role: "Бөлім басшысы", status: "Белсенді" },
+  { fullName: "Мақсат Қасенов", email: "maksat@company.kz", department: "IT бөлімі", role: "Жүйе әкімшісі", status: "Белсенді" },
+  { fullName: "Гүлнар Жақыпова", email: "gulnar@company.kz", department: "Қаржы бөлімі", role: "Бөлім басшысы", status: "Өшірілген" },
+];
+
+function Users() {
+  const [notice, setNotice] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+  const [showAdd, setShowAdd] = useState(false);
+  const [users, setUsers] = useState<AppUserRow[]>(defaultAppUsers);
+
+  async function loadUsers() {
+    const { data, error } = await supabase
+      .from("users")
+      .select("*")
+      .order("id", { ascending: true });
+
+    if (error) {
+      setErrorMsg(error.message);
+      return;
+    }
+    if (data && data.length > 0) {
+      setUsers(
+        data.map((u: any) => ({
+          id: u.id,
+          fullName: u.full_name,
+          email: u.email,
+          department: u.department,
+          role: u.role_name,
+          status: u.status,
+        })),
+      );
+    }
+  }
+
+  useEffect(() => {
+    loadUsers();
+  }, []);
+
+  return (
+    <>
+      <PageHeader
+        title="Пайдаланушылар"
+        action="Пайдаланушы қосу"
+        onAction={() => setShowAdd(true)}
+      />
+      {errorMsg && (
+        <div className="notice error">
+          Supabase қатесі: {errorMsg}
+          <button onClick={() => setErrorMsg("")}>×</button>
+        </div>
+      )}
+      {showAdd && (
+        <RecordDialog
+          title="Пайдаланушы қосу"
+          close={() => setShowAdd(false)}
+          fields={[
+            { key: "name", label: "Аты-жөні" },
+            { key: "email", label: "Email", type: "email" },
+            {
+              key: "department",
+              label: "Бөлім",
+              options: ["HR бөлімі", "IT бөлімі", "Өндіріс", "Қаржы бөлімі"],
+            },
+            { key: "role", label: "Рөл", options: ["HR маманы", "Бөлім басшысы", "Жүйе әкімшісі"] },
+          ]}
+          save={async (data) => {
+            setErrorMsg("");
+            const { error } = await supabase.from("users").insert([
+              {
+                full_name: data.name,
+                email: data.email,
+                department: data.department,
+                role_name: data.role,
+                status: "Белсенді",
+              },
+            ]);
+            if (error) {
+              setErrorMsg(error.message);
+              return;
+            }
+            await loadUsers();
+            setNotice("Пайдаланушы Supabase базасына сақталды.");
+          }}
+        />
+      )}
+      {notice && (
+        <div className="notice success">
+          {notice}
+          <button onClick={() => setNotice("")}>×</button>
+        </div>
+      )}
+      <div className="table-card users-table">
+        <table>
+          <thead>
+            <tr>
+              <th>АТЫ-ЖӨНІ</th>
+              <th>EMAIL</th>
+              <th>БӨЛІМ</th>
+              <th>РӨЛ</th>
+              <th>КҮЙІ</th>
+            </tr>
+          </thead>
+          <tbody>
+            {users.map((user, index) => (
+              <tr key={`${user.email}-${index}`}>
+                <td>{user.fullName}</td>
+                <td>{user.email}</td>
+                <td>{user.department}</td>
+                <td>
+                  <select
+                    value={user.role}
+                    onChange={async (e) => {
+                      const nextRole = e.target.value;
+                      setUsers(users.map((u, i) => (i === index ? { ...u, role: nextRole } : u)));
+                      if (user.id) {
+                        const { error } = await supabase
+                          .from("users")
+                          .update({ role_name: nextRole })
+                          .eq("id", user.id);
+                        if (error) setErrorMsg(error.message);
+                      }
+                    }}
+                  >
+                    <option>HR маманы</option>
+                    <option>Бөлім басшысы</option>
+                    <option>Жүйе әкімшісі</option>
+                  </select>
+                </td>
+                <td>
+                  <span className={`pill ${user.status === "Белсенді" ? "approved" : "disabled"}`}>
+                    {user.status}
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="footnote">Рөлді тек жүйе әкімшісі өзгерте алады. Деректер Supabase базасында сақталады.</p>
+    </>
+  );
+}
