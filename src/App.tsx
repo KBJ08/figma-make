@@ -302,10 +302,17 @@ function Button({
   );
 }
 
-function Login({ onLogin }: { onLogin: (userEmail: string) => void }) {
+function Login({
+  onLogin,
+}: {
+  onLogin: (payload: { email: string; fullName?: string; department?: string }) => void;
+}) {
   const [isRegister, setIsRegister] = useState(false);
-  const [email, setEmail] = useState("bekzhan@company.kz");
+  const [fullName, setFullName] = useState("");
+  const [department, setDepartment] = useState("HR бөлімі");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [infoMsg, setInfoMsg] = useState("");
   const [loading, setLoading] = useState(false);
@@ -316,12 +323,22 @@ function Login({ onLogin }: { onLogin: (userEmail: string) => void }) {
     setInfoMsg("");
 
     const cleanEmail = email.trim();
+    const cleanName = fullName.trim();
+
+    if (isRegister && !cleanName) {
+      setErrorMsg("Аты-жөніңізді енгізіңіз.");
+      return;
+    }
     if (!cleanEmail) {
       setErrorMsg("Email енгізіңіз.");
       return;
     }
     if (password.length < 8) {
       setErrorMsg("Құпиясөз кемінде 8 таңбадан тұруы тиіс.");
+      return;
+    }
+    if (isRegister && password !== confirmPassword) {
+      setErrorMsg("Енгізілген құпиясөздер сәйкес келмейді.");
       return;
     }
 
@@ -331,19 +348,43 @@ function Login({ onLogin }: { onLogin: (userEmail: string) => void }) {
       const { data, error } = await supabase.auth.signUp({
         email: cleanEmail,
         password,
+        options: {
+          data: {
+            full_name: cleanName,
+            department,
+          },
+        },
       });
-      setLoading(false);
 
       if (error) {
+        setLoading(false);
         setErrorMsg("Тіркелу қатесі: " + error.message);
         return;
       }
 
+      await supabase.from("users").insert([
+        {
+          full_name: cleanName,
+          email: cleanEmail,
+          department,
+          role_name: "HR маманы",
+          status: "Белсенді",
+        },
+      ]);
+
+      setLoading(false);
+
       if (data.session) {
-        onLogin(data.user?.email || cleanEmail);
+        onLogin({
+          email: data.user?.email || cleanEmail,
+          fullName: cleanName,
+          department,
+        });
       } else {
-        setInfoMsg("Аккаунт құрылды! Енді сол email мен құпиясөзбен кіре аласыз.");
+        setInfoMsg("Аккаунт сәтті құрылды! Енді сол email мен құпиясөзбен кіре аласыз.");
         setIsRegister(false);
+        setPassword("");
+        setConfirmPassword("");
       }
       return;
     }
@@ -357,6 +398,8 @@ function Login({ onLogin }: { onLogin: (userEmail: string) => void }) {
     if (error) {
       if (error.message.toLowerCase().includes("invalid login credentials")) {
         setErrorMsg("Email немесе құпиясөз қате! Қайта тексеріңіз.");
+      } else if (error.message.toLowerCase().includes("email not confirmed")) {
+        setErrorMsg("Email расталмаған. Supabase-та Confirm email өшіріңіз немесе поштаны тексеріңіз.");
       } else {
         setErrorMsg("Кіру қатесі: " + error.message);
       }
@@ -364,7 +407,12 @@ function Login({ onLogin }: { onLogin: (userEmail: string) => void }) {
     }
 
     if (data.user) {
-      onLogin(data.user.email || cleanEmail);
+      const meta = (data.user.user_metadata || {}) as { full_name?: string; department?: string };
+      onLogin({
+        email: data.user.email || cleanEmail,
+        fullName: meta.full_name,
+        department: meta.department,
+      });
     }
   }
 
@@ -372,10 +420,39 @@ function Login({ onLogin }: { onLogin: (userEmail: string) => void }) {
     <main className="login">
       <form className="login-form" onSubmit={submit}>
         <div className="brand">КАДР ТАПШЫЛЫҒЫ</div>
-        <h2>{isRegister ? "Жаңа аккаунт тіркеу" : "Жүйеге кіру"}</h2>
+        <h2>{isRegister ? "Жаңа аккаунт жасау" : "Жүйеге кіру"}</h2>
 
         {errorMsg && <div className="notice error">{errorMsg}</div>}
         {infoMsg && <div className="notice success">{infoMsg}</div>}
+
+        {isRegister && (
+          <>
+            <label>
+              Аты-жөні
+              <input
+                type="text"
+                required
+                value={fullName}
+                onChange={(e) => {
+                  setFullName(e.target.value);
+                  setErrorMsg("");
+                }}
+                placeholder="Мысалы: Бекжан Жеңісұлы"
+              />
+            </label>
+            <label>
+              Бөлім
+              <select value={department} onChange={(e) => setDepartment(e.target.value)}>
+                <option>HR бөлімі</option>
+                <option>IT бөлімі</option>
+                <option>Өндіріс</option>
+                <option>Қаржы бөлімі</option>
+                <option>Маркетинг</option>
+                <option>Заң бөлімі</option>
+              </select>
+            </label>
+          </>
+        )}
 
         <label>
           Email
@@ -390,6 +467,7 @@ function Login({ onLogin }: { onLogin: (userEmail: string) => void }) {
             placeholder="bekzhan@company.kz"
           />
         </label>
+
         <label>
           Құпиясөз
           <input
@@ -403,21 +481,38 @@ function Login({ onLogin }: { onLogin: (userEmail: string) => void }) {
             placeholder="Кемінде 8 таңба"
           />
         </label>
+
+        {isRegister && (
+          <label>
+            Құпиясөзді қайталаңыз
+            <input
+              type="password"
+              required
+              value={confirmPassword}
+              onChange={(e) => {
+                setConfirmPassword(e.target.value);
+                setErrorMsg("");
+              }}
+              placeholder="Құпиясөзді қайта енгізіңіз"
+            />
+          </label>
+        )}
+
         <Button type="submit" disabled={loading}>
-          {loading ? "Тексерілуде..." : isRegister ? "Тіркелу" : "Кіру"}
+          {loading ? "Күте тұрыңыз..." : isRegister ? "Аккаунт жасау" : "Кіру"}
         </Button>
 
         <button
           type="button"
           className="text-link"
-          style={{ marginTop: "12px", justifyContent: "center", width: "100%" }}
+          style={{ marginTop: "14px", justifyContent: "center", width: "100%" }}
           onClick={() => {
             setIsRegister(!isRegister);
             setErrorMsg("");
             setInfoMsg("");
           }}
         >
-          {isRegister ? "Аккаунтыңыз бар ма? Кіру" : "Аккаунт жоқ па? Тіркелу"}
+          {isRegister ? "Аккаунтыңыз бар ма? Кіру" : "Аккаунт жоқ па? Жаңа аккаунт жасау"}
         </button>
       </form>
     </main>
@@ -1711,9 +1806,12 @@ export default function App() {
     supabase.auth.getSession().then(({ data }) => {
       if (data.session) {
         setLoggedIn(true);
-        if (data.session.user?.email) {
-          setPerson((prev) => ({ ...prev, email: data.session.user!.email! }));
-        }
+        const meta = (data.session.user?.user_metadata || {}) as { full_name?: string };
+        setPerson((prev) => ({
+          ...prev,
+          email: data.session?.user?.email || prev.email,
+          name: meta.full_name || prev.name,
+        }));
       }
     });
     fetchRequests();
@@ -1736,8 +1834,12 @@ export default function App() {
     return (
       <>
         <Login
-          onLogin={(userEmail) => {
-            setPerson((prev) => ({ ...prev, email: userEmail }));
+          onLogin={({ email: userEmail, fullName }) => {
+            setPerson((prev) => ({
+              ...prev,
+              email: userEmail,
+              name: fullName || prev.name,
+            }));
             setLoggedIn(true);
           }}
         />
