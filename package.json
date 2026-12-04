@@ -1192,4 +1192,174 @@ function Vacancies({
     () =>
       candidates.filter((c) => {
         if (currentVacancy.id && c.vacancyId) return c.vacancyId === currentVacancy.id;
-        return c.vacancyKey === currentVacancy.
+        return c.vacancyKey === currentVacancy.code;
+      }),
+    [candidates, currentVacancy],
+  );
+
+  return (
+    <>
+      <PageHeader
+        title="Бос орындар және үміткерлер"
+        action="Бос орын құру"
+        onAction={() => setShowAdd("vacancy")}
+      />
+      {errorMsg && (
+        <div className="notice error">
+          Supabase қатесі: {errorMsg}
+          <button onClick={() => setErrorMsg("")}>×</button>
+        </div>
+      )}
+      {notice && (
+        <div className="notice success">
+          {notice}
+          <button onClick={() => setNotice("")}>×</button>
+        </div>
+      )}
+      {showAdd && (
+        <RecordDialog
+          title={showAdd === "vacancy" ? "Бос орын құру" : "Үміткерді тіркеу"}
+          close={() => setShowAdd(null)}
+          fields={
+            showAdd === "vacancy"
+              ? [
+                  { key: "role", label: "Лауазым" },
+                  {
+                    key: "department",
+                    label: "Бөлім",
+                    options: ["IT бөлімі", "Өндіріс", "Қаржы", "Маркетинг", "Заң бөлімі"],
+                  },
+                  { key: "spots", label: "Орын саны", type: "number" },
+                ]
+              : [
+                  { key: "name", label: "Аты-жөні" },
+                  { key: "email", label: "Байланыс / Email" },
+                ]
+          }
+          save={async (data) => {
+            setErrorMsg("");
+            if (showAdd === "vacancy") {
+              const code = `VC-${String(100 + vacancies.length + 1)}`;
+              const openedDate = new Date().toLocaleDateString("ru-RU");
+              const { error } = await supabase.from("vacancies").insert([
+                {
+                  code,
+                  title: data.role,
+                  department: data.department,
+                  status: "Ашық",
+                  opened_date: openedDate,
+                },
+              ]);
+              if (error) {
+                setErrorMsg(error.message);
+                return;
+              }
+              await onReload();
+              setSelected(0);
+              setNotice("Жаңа бос орын Supabase базасына сақталды.");
+            } else {
+              const { error } = await supabase.from("candidates").insert([
+                {
+                  vacancy_id: currentVacancy.id ?? null,
+                  full_name: data.name,
+                  contact: data.email,
+                  stage: "Өтініш",
+                  comment: `Бос орын: ${currentVacancy.code} (${currentVacancy.role})`,
+                },
+              ]);
+              if (error) {
+                setErrorMsg(error.message);
+                return;
+              }
+              await onReload();
+              setNotice("Үміткер Supabase базасына тіркелді.");
+            }
+          }}
+        />
+      )}
+      <div className="vacancy-layout">
+        <section className="card vacancy-list">
+          <h3>Бос орындар ({vacancies.length})</h3>
+          {vacancies.map((item, index) => {
+            const countForVacancy = candidates.filter((c) =>
+              item.id && c.vacancyId ? c.vacancyId === item.id : c.vacancyKey === item.code,
+            ).length;
+            return (
+              <button
+                className={safeIndex === index ? "active" : ""}
+                key={`${item.code}-${item.role}-${index}`}
+                onClick={() => setSelected(index)}
+              >
+                <b>{item.role}</b>
+                <span>
+                  {item.department} · {item.spots} орын · {countForVacancy} үміткер
+                </span>
+              </button>
+            );
+          })}
+        </section>
+        <section className="card candidate-card">
+          <div className="candidate-head">
+            <div>
+              <h2>{currentVacancy.role}</h2>
+              <p>
+                {currentVacancy.department} · код:{" "}
+                <span className="record-link">{currentVacancy.code}</span> · ашылған{" "}
+                {currentVacancy.openedDate}
+              </p>
+            </div>
+            <Button onClick={() => setShowAdd("candidate")}>Үміткерді тіркеу</Button>
+          </div>
+          <div className="candidate-table">
+            <div className="candidate-row head">
+              <b>АТЫ-ЖӨНІ</b>
+              <b>БАЙЛАНЫС / EMAIL</b>
+              <b>ӨТІНІШ КҮНІ</b>
+              <b>КЕЗЕҢ</b>
+            </div>
+            {vacancyCandidates.length > 0 ? (
+              vacancyCandidates.map((item, candidateIndex) => (
+                <div
+                  className="candidate-row"
+                  key={`${safeIndex}-${item.contact}-${candidateIndex}`}
+                >
+                  <span>{item.fullName}</span>
+                  <span>{item.contact}</span>
+                  <span>{item.appliedDate}</span>
+                  <select
+                    aria-label={`${item.fullName}: іріктеу кезеңі`}
+                    value={item.stage}
+                    onChange={async (event) => {
+                      const nextStage = event.target.value;
+                      if (item.id) {
+                        const { error } = await supabase
+                          .from("candidates")
+                          .update({ stage: nextStage })
+                          .eq("id", item.id);
+                        if (error) {
+                          setErrorMsg(error.message);
+                          return;
+                        }
+                        await onReload();
+                      }
+                    }}
+                  >
+                    <option>Өтініш</option>
+                    <option>Сұхбат</option>
+                    <option>Ұсыныс</option>
+                    <option>Қабылданды</option>
+                  </select>
+                </div>
+              ))
+            ) : (
+              <div className="empty">Бұл бос орынға әлі үміткер тіркелмеген.</div>
+            )}
+          </div>
+          <p className="candidate-note">
+            Кезеңдер: Өтініш, Сұхбат, Ұсыныс, Қабылданды. Деректер Supabase (vacancies,
+            candidates) кестелерінде сақталады.
+          </p>
+        </section>
+      </div>
+    </>
+  );
